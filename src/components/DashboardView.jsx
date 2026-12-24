@@ -87,20 +87,15 @@ export const DashboardView = () => {
     .filter(e => e.pagoPor === 'Neutro (50/50)' || e.pagoPor === 'Neutro')
     .reduce((acc, e) => acc + (parseFloat(e.valorBRL) || 0), 0);
 
-  // Cada sócio é responsável por 50% dos gastos neutros
-  const gastosFabio = gastosDiretosFabio + (gastosNeutros / 2);
-  const gastosLuiz = gastosDiretosLuiz + (gastosNeutros / 2);
-
   const parteDevidaGastos = totalGastosBRL / 2;
-
-  const saldoGastosFabio = gastosFabio - parteDevidaGastos;
-  const saldoGastosLuiz = gastosLuiz - parteDevidaGastos;
 
   const lucroFabio = lucroLiquidoBRL / 2;
   const lucroLuiz = lucroLiquidoBRL / 2;
 
-  const resultadoFabio = saldoGastosFabio + lucroFabio;
-  const resultadoLuiz = saldoGastosLuiz + lucroLuiz;
+  // Resultado final a receber do caixa da empresa: reembolso integral dos gastos diretos + 50% do lucro líquido
+  // (Gastos neutros saem direto do caixa da empresa e já abatem o lucro líquido acima)
+  const resultadoFabio = gastosDiretosFabio + lucroFabio;
+  const resultadoLuiz = gastosDiretosLuiz + lucroLuiz;
 
   // Prepare chart data for revenues by channel
   const channelDataMap = {};
@@ -257,7 +252,7 @@ export const DashboardView = () => {
           </div>
           {gastosNeutros > 0 && (
             <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-300">
-              Gastos Neutros (50/50): {formatCurrency(gastosNeutros)} ({formatCurrency(gastosNeutros / 2)} para cada)
+              Gastos Neutros (abatido do caixa): {formatCurrency(gastosNeutros)} ({formatCurrency(gastosNeutros / 2)} para cada)
             </div>
           )}
         </div>
@@ -267,11 +262,10 @@ export const DashboardView = () => {
             <thead className="bg-slate-950/80 text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800">
               <tr>
                 <th className="py-4 px-6">Sócio</th>
-                <th className="py-4 px-6">Gastos Pagos</th>
-                <th className="py-4 px-6">Parte Devida Gastos (50%)</th>
-                <th className="py-4 px-6">Saldo Gastos</th>
+                <th className="py-4 px-6">Gastos Pagos (Reembolso)</th>
+                <th className="py-4 px-6">Parte nos Gastos (50%)</th>
                 <th className="py-4 px-6">Lucro Devido (50%)</th>
-                <th className="py-4 px-6 text-right">Resultado Final</th>
+                <th className="py-4 px-6 text-right">Resultado Final (A Receber)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60 font-medium">
@@ -280,18 +274,10 @@ export const DashboardView = () => {
                   <div className="h-3 w-3 rounded-full bg-purple-500"></div>
                   Fabio
                 </td>
-                <td className="py-4 px-6 text-purple-300">
-                  <span className="font-bold">{formatCurrency(gastosFabio)}</span>
-                  {gastosNeutros > 0 && (
-                    <span className="block text-[10px] text-slate-400 font-normal">
-                      {formatCurrency(gastosDiretosFabio)} direto + {formatCurrency(gastosNeutros / 2)} neutro
-                    </span>
-                  )}
+                <td className="py-4 px-6 text-purple-300 font-bold">
+                  {formatCurrency(gastosDiretosFabio)}
                 </td>
                 <td className="py-4 px-6 text-slate-400">{formatCurrency(parteDevidaGastos)}</td>
-                <td className={`py-4 px-6 font-bold ${saldoGastosFabio >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {formatCurrency(saldoGastosFabio)}
-                </td>
                 <td className="py-4 px-6 text-emerald-400">{formatCurrency(lucroFabio)}</td>
                 <td className="py-4 px-6 text-right font-black text-purple-300 text-base">
                   {formatCurrency(resultadoFabio)}
@@ -303,18 +289,10 @@ export const DashboardView = () => {
                   <div className="h-3 w-3 rounded-full bg-cyan-400"></div>
                   Luiz
                 </td>
-                <td className="py-4 px-6 text-cyan-300">
-                  <span className="font-bold">{formatCurrency(gastosLuiz)}</span>
-                  {gastosNeutros > 0 && (
-                    <span className="block text-[10px] text-slate-400 font-normal">
-                      {formatCurrency(gastosDiretosLuiz)} direto + {formatCurrency(gastosNeutros / 2)} neutro
-                    </span>
-                  )}
+                <td className="py-4 px-6 text-cyan-300 font-bold">
+                  {formatCurrency(gastosDiretosLuiz)}
                 </td>
                 <td className="py-4 px-6 text-slate-400">{formatCurrency(parteDevidaGastos)}</td>
-                <td className={`py-4 px-6 font-bold ${saldoGastosLuiz >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                  {formatCurrency(saldoGastosLuiz)}
-                </td>
                 <td className="py-4 px-6 text-emerald-400">{formatCurrency(lucroLuiz)}</td>
                 <td className="py-4 px-6 text-right font-black text-cyan-300 text-base">
                   {formatCurrency(resultadoLuiz)}
