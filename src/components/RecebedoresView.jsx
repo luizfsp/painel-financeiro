@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useFinancial, MONTH_NAMES } from '../context/FinancialContext';
+import { calculateRecipientPayout, getSafeNumber } from '../utils/financialCalculations';
 import { 
   Plus, 
   Trash2, 
@@ -79,7 +80,7 @@ export const RecebedoresView = () => {
     setFormData({
       nome: item.nome,
       canal: item.canal || '',
-      porcentagem: item.porcentagem || 10,
+      porcentagem: getSafeNumber(item.porcentagem, 10),
       observacao: item.observacao || '',
     });
     setEditingId(item.id);
@@ -91,7 +92,7 @@ export const RecebedoresView = () => {
     const payload = {
       nome: formData.nome,
       canal: formData.canal,
-      porcentagem: parseFloat(formData.porcentagem || 0),
+      porcentagem: getSafeNumber(formData.porcentagem, 0),
       observacao: formData.observacao,
     };
 
@@ -114,31 +115,12 @@ export const RecebedoresView = () => {
     setTimeout(() => setSuccessMsg(''), 4000);
   };
 
-  // Helper to compute payout for a recipient item
-  const calculateRecipientPayout = (item) => {
-    const matchedRev = revenues.find(r => r.channel.toLowerCase().trim() === (item.canal || '').toLowerCase().trim());
-    
-    if (!matchedRev) {
-      return { channelViralUSD: 0, channelViralBRL: 0, payoutUSD: 0, payoutBRL: 0 };
-    }
-
-    const fatUSD = parseFloat(matchedRev.faturamentoUSD) || 0;
-    const cambio = parseFloat(matchedRev.cambio) || liveExchangeRate;
-    const pctViral = (parseFloat(matchedRev.porcentagemViral) !== undefined ? parseFloat(matchedRev.porcentagemViral) : 100) / 100;
-    
-    const channelViralUSD = fatUSD * pctViral;
-    const channelViralBRL = channelViralUSD * cambio;
-
-    const pctRec = (parseFloat(item.porcentagem) || 0) / 100;
-    const payoutUSD = channelViralUSD * pctRec;
-    const payoutBRL = payoutUSD * cambio;
-
-    return { channelViralUSD, channelViralBRL, payoutUSD, payoutBRL };
-  };
+  // Helper to compute payout for a recipient item using shared calculation logic
+  const getItemPayout = (item) => calculateRecipientPayout(item, revenues, liveExchangeRate);
 
   // KPI Calculations
-  const totalPayoutUSD = recipients.reduce((acc, r) => acc + calculateRecipientPayout(r).payoutUSD, 0);
-  const totalPayoutBRL = recipients.reduce((acc, r) => acc + calculateRecipientPayout(r).payoutBRL, 0);
+  const totalPayoutUSD = recipients.reduce((acc, r) => acc + getItemPayout(r).payoutUSD, 0);
+  const totalPayoutBRL = recipients.reduce((acc, r) => acc + getItemPayout(r).payoutBRL, 0);
 
   // Sorting & Filtering Recipients
   const filteredAndSortedRecipients = [...recipients]
@@ -147,11 +129,11 @@ export const RecebedoresView = () => {
       return r.nome.toLowerCase().includes(query) || (r.canal || '').toLowerCase().includes(query);
     })
     .sort((a, b) => {
-      const payoutA = calculateRecipientPayout(a).payoutBRL;
-      const payoutB = calculateRecipientPayout(b).payoutBRL;
+      const payoutA = getItemPayout(a).payoutBRL;
+      const payoutB = getItemPayout(b).payoutBRL;
 
-      const pctA = parseFloat(a.porcentagem) || 0;
-      const pctB = parseFloat(b.porcentagem) || 0;
+      const pctA = getSafeNumber(a.porcentagem, 0);
+      const pctB = getSafeNumber(b.porcentagem, 0);
 
       if (sortBy === 'name_asc') return a.nome.localeCompare(b.nome);
       if (sortBy === 'name_desc') return b.nome.localeCompare(a.nome);
@@ -166,16 +148,16 @@ export const RecebedoresView = () => {
   const formatCurrencyUSD = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val || 0);
 
   // Computed preview for Modal
-  const modalMatchedRev = revenues.find(r => r.channel.toLowerCase().trim() === (formData.canal || '').toLowerCase().trim());
-  const modalFatUSD = modalMatchedRev ? (parseFloat(modalMatchedRev.faturamentoUSD) || 0) : 0;
-  const modalCambio = modalMatchedRev ? (parseFloat(modalMatchedRev.cambio) || liveExchangeRate) : liveExchangeRate;
-  const modalPctViral = modalMatchedRev ? ((parseFloat(modalMatchedRev.porcentagemViral) !== undefined ? parseFloat(modalMatchedRev.porcentagemViral) : 100) / 100) : 1;
-  const modalViralUSD = modalFatUSD * modalPctViral;
-  const modalViralBRL = modalViralUSD * modalCambio;
-  
-  const modalRecPct = (parseFloat(formData.porcentagem) || 0) / 100;
-  const modalPayoutUSD = modalViralUSD * modalRecPct;
-  const modalPayoutBRL = modalPayoutUSD * modalCambio;
+  const {
+    channelViralUSD: modalViralUSD,
+    channelViralBRL: modalViralBRL,
+    payoutUSD: modalPayoutUSD,
+    payoutBRL: modalPayoutBRL
+  } = calculateRecipientPayout(
+    { canal: formData.canal, porcentagem: formData.porcentagem },
+    revenues,
+    liveExchangeRate
+  );
 
   return (
     <div className="space-y-8">
@@ -286,7 +268,7 @@ export const RecebedoresView = () => {
             <tbody className="divide-y divide-slate-800/60 font-medium">
               {filteredAndSortedRecipients.length > 0 ? (
                 filteredAndSortedRecipients.map((item) => {
-                  const { channelViralUSD, channelViralBRL, payoutUSD, payoutBRL } = calculateRecipientPayout(item);
+                  const { channelViralUSD, channelViralBRL, payoutUSD, payoutBRL } = getItemPayout(item);
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-900/50 transition-colors">

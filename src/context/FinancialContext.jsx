@@ -16,6 +16,7 @@ import {
   pushDataToFirestore,
   fetchCurrentFirestoreData
 } from '../firebase/firestoreService';
+import { getSafeNumber, getRevenueMetrics } from '../utils/financialCalculations';
 
 const FinancialContext = createContext();
 
@@ -488,15 +489,17 @@ export const FinancialProvider = ({ children }) => {
 
   // Actions for Revenues
   const addRevenue = (monthKey, revenueItem) => {
-    const fatUSD = parseFloat(revenueItem.faturamentoUSD || 0);
-    const pctViral = parseFloat(revenueItem.porcentagemViral !== undefined ? revenueItem.porcentagemViral : 100);
+    const fatUSD = getSafeNumber(revenueItem.faturamentoUSD, 0);
+    const pctViral = getSafeNumber(revenueItem.porcentagemViral, 100);
+    const rawCambio = getSafeNumber(revenueItem.cambio, 0);
+    const cambio = rawCambio > 0 ? rawCambio : getSafeNumber(liveExchangeRate, 0);
     const parteUSD = fatUSD * (pctViral / 100);
 
     const newItem = {
       id: `rev-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       channel: revenueItem.channel || 'Novo Canal',
       faturamentoUSD: fatUSD,
-      cambio: parseFloat(revenueItem.cambio || liveExchangeRate),
+      cambio,
       porcentagemViral: pctViral,
       parteViralUSD: parteUSD,
     };
@@ -515,15 +518,38 @@ export const FinancialProvider = ({ children }) => {
         if (item.id !== id) return item;
 
         const merged = { ...item, ...updatedFields };
-        const fatUSD = parseFloat(merged.faturamentoUSD || 0);
-        const pctViral = parseFloat(merged.porcentagemViral !== undefined ? merged.porcentagemViral : 100);
-        const parteUSD = fatUSD * (pctViral / 100);
+        const metrics = getRevenueMetrics(merged, liveExchangeRate);
 
         return {
           ...merged,
-          faturamentoUSD: fatUSD,
-          porcentagemViral: pctViral,
-          parteViralUSD: parteUSD
+          faturamentoUSD: metrics.faturamentoUSD,
+          cambio: metrics.cambio,
+          porcentagemViral: metrics.porcentagemViral,
+          parteViralUSD: metrics.parteViralUSD
+        };
+      })
+    };
+    setRevenues(updated);
+    syncToCloud(months, updated, expenses, recipients);
+  };
+
+  const applyExchangeRateToMonth = (monthKey, newRate) => {
+    const safeRate = getSafeNumber(newRate, liveExchangeRate);
+    if (safeRate <= 0) return;
+
+    const currentList = revenues[monthKey] || [];
+    if (currentList.length === 0) return;
+
+    const updated = {
+      ...revenues,
+      [monthKey]: currentList.map(item => {
+        const metrics = getRevenueMetrics(item, safeRate);
+        return {
+          ...item,
+          faturamentoUSD: metrics.faturamentoUSD,
+          cambio: safeRate,
+          porcentagemViral: metrics.porcentagemViral,
+          parteViralUSD: metrics.parteViralUSD
         };
       })
     };
@@ -582,7 +608,7 @@ export const FinancialProvider = ({ children }) => {
       id: `rec-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       nome: recipientItem.nome || 'Novo Recebedor',
       canal: recipientItem.canal || '',
-      porcentagem: parseFloat(recipientItem.porcentagem || 10),
+      porcentagem: getSafeNumber(recipientItem.porcentagem, 10),
       observacao: recipientItem.observacao || ''
     };
     const updated = {
@@ -594,9 +620,14 @@ export const FinancialProvider = ({ children }) => {
   };
 
   const updateRecipient = (monthKey, id, updatedFields) => {
+    const normalizedFields =
+      updatedFields.porcentagem !== undefined
+        ? { ...updatedFields, porcentagem: getSafeNumber(updatedFields.porcentagem, 0) }
+        : updatedFields;
+
     const updated = {
       ...recipients,
-      [monthKey]: (recipients[monthKey] || []).map(item => item.id === id ? { ...item, ...updatedFields } : item)
+      [monthKey]: (recipients[monthKey] || []).map(item => item.id === id ? { ...item, ...normalizedFields } : item)
     };
     setRecipients(updated);
     syncToCloud(months, revenues, expenses, updated);
@@ -700,6 +731,7 @@ export const FinancialProvider = ({ children }) => {
       allRecipients: recipients,
       addRevenue,
       updateRevenue,
+      applyExchangeRateToMonth,
       deleteRevenue,
       addExpense,
       updateExpense,

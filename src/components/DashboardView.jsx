@@ -1,5 +1,6 @@
 import React from 'react';
 import { useFinancial, MONTH_NAMES } from '../context/FinancialContext';
+import { getRevenueMetrics, calculateRecipientPayout } from '../utils/financialCalculations';
 import { 
   TrendingUp, 
   DollarSign, 
@@ -43,13 +44,11 @@ export const DashboardView = () => {
 
   // Revenue Totals
   const faturamentoTotalBRL = revenues.reduce((acc, item) => {
-    const brl = (parseFloat(item.faturamentoUSD) || 0) * (parseFloat(item.cambio) || 0);
-    return acc + (isNaN(brl) ? 0 : brl);
+    return acc + getRevenueMetrics(item, liveExchangeRate).faturamentoBRL;
   }, 0);
 
   const receitaViralFXBRL = revenues.reduce((acc, item) => {
-    const brl = (parseFloat(item.parteViralUSD) || 0) * (parseFloat(item.cambio) || 0);
-    return acc + (isNaN(brl) ? 0 : brl);
+    return acc + getRevenueMetrics(item, liveExchangeRate).parteViralBRL;
   }, 0);
 
   // Expense Totals
@@ -57,15 +56,7 @@ export const DashboardView = () => {
 
   // Recipients / Commissions Totals (Abatidos da Receita Viral FX)
   const totalRecebedoresBRL = recipients.reduce((acc, item) => {
-    const matchedRev = revenues.find(r => r.channel.toLowerCase().trim() === (item.canal || '').toLowerCase().trim());
-    if (!matchedRev) return acc;
-    const fatUSD = parseFloat(matchedRev.faturamentoUSD) || 0;
-    const cambio = parseFloat(matchedRev.cambio) || liveExchangeRate;
-    const pctViral = (parseFloat(matchedRev.porcentagemViral) !== undefined ? parseFloat(matchedRev.porcentagemViral) : 100) / 100;
-    const viralUSD = fatUSD * pctViral;
-    const recPct = (parseFloat(item.porcentagem) || 0) / 100;
-    const payoutBRL = viralUSD * recPct * cambio;
-    return acc + (isNaN(payoutBRL) ? 0 : payoutBRL);
+    return acc + calculateRecipientPayout(item, revenues, liveExchangeRate).payoutBRL;
   }, 0);
 
   // Profit (Lucro Líquido = Receita Viral FX - Gastos - Recebedores)
@@ -100,7 +91,7 @@ export const DashboardView = () => {
   // Prepare chart data for revenues by channel
   const channelDataMap = {};
   revenues.forEach(r => {
-    const brl = (parseFloat(r.parteViralUSD) || 0) * (parseFloat(r.cambio) || 0);
+    const brl = getRevenueMetrics(r, liveExchangeRate).parteViralBRL;
     if (!isNaN(brl) && brl > 0) {
       channelDataMap[r.channel] = (channelDataMap[r.channel] || 0) + brl;
     }
@@ -121,8 +112,7 @@ export const DashboardView = () => {
     const mRecipients = allRecipients[key] || [];
 
     const revBRL = mRevenues.reduce((acc, r) => {
-      const val = (parseFloat(r.parteViralUSD) || 0) * (parseFloat(r.cambio) || 0);
-      return acc + (isNaN(val) ? 0 : val);
+      return acc + getRevenueMetrics(r, liveExchangeRate).parteViralBRL;
     }, 0);
 
     const expBRL = mExpenses.reduce((acc, e) => {
@@ -131,15 +121,7 @@ export const DashboardView = () => {
     }, 0);
 
     const recBRL = mRecipients.reduce((acc, item) => {
-      const matchedRev = mRevenues.find(r => r.channel.toLowerCase().trim() === (item.canal || '').toLowerCase().trim());
-      if (!matchedRev) return acc;
-      const fatUSD = parseFloat(matchedRev.faturamentoUSD) || 0;
-      const cambio = parseFloat(matchedRev.cambio) || liveExchangeRate;
-      const pctViral = (parseFloat(matchedRev.porcentagemViral) !== undefined ? parseFloat(matchedRev.porcentagemViral) : 100) / 100;
-      const viralUSD = fatUSD * pctViral;
-      const recPct = (parseFloat(item.porcentagem) || 0) / 100;
-      const payoutBRL = viralUSD * recPct * cambio;
-      return acc + (isNaN(payoutBRL) ? 0 : payoutBRL);
+      return acc + calculateRecipientPayout(item, mRevenues, liveExchangeRate).payoutBRL;
     }, 0);
 
     const profitBRL = revBRL - (expBRL + recBRL);
@@ -234,7 +216,7 @@ export const DashboardView = () => {
             {formatCurrency(lucroLiquidoBRL)}
           </p>
           <p className="mt-1 text-[10px] font-semibold text-slate-400">
-            Margem: <span className="text-emerald-400 font-bold">{isNaN(margemLucro) ? '0.0' : margemLucro.toFixed(1)}%</span>
+            Margem: <span className={`font-bold ${margemLucro >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>{isNaN(margemLucro) ? '0.0' : margemLucro.toFixed(1)}%</span>
           </p>
         </div>
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useFinancial, MONTH_NAMES } from '../context/FinancialContext';
+import { getRevenueMetrics, getSafeNumber } from '../utils/financialCalculations';
 import { 
   Plus, 
   Trash2, 
@@ -19,6 +20,7 @@ export const ReceitasView = () => {
     revenues, 
     addRevenue, 
     updateRevenue, 
+    applyExchangeRateToMonth,
     deleteRevenue, 
     propagateRevenueChannels,
     currentYear,
@@ -75,11 +77,12 @@ export const ReceitasView = () => {
   };
 
   const handleOpenEditModal = (item) => {
+    const metrics = getRevenueMetrics(item, liveExchangeRate);
     setFormData({
       channel: item.channel,
-      faturamentoUSD: item.faturamentoUSD,
-      cambio: item.cambio,
-      porcentagemViral: item.porcentagemViral !== undefined ? item.porcentagemViral : 100,
+      faturamentoUSD: metrics.faturamentoUSD,
+      cambio: metrics.cambio,
+      porcentagemViral: metrics.porcentagemViral,
     });
     setEditingId(item.id);
     setIsModalOpen(true);
@@ -87,11 +90,12 @@ export const ReceitasView = () => {
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const rawCambio = getSafeNumber(formData.cambio, 0);
     const payload = {
       channel: formData.channel,
-      faturamentoUSD: parseFloat(formData.faturamentoUSD || 0),
-      cambio: parseFloat(formData.cambio || liveExchangeRate),
-      porcentagemViral: parseFloat(formData.porcentagemViral !== '' ? formData.porcentagemViral : 100),
+      faturamentoUSD: getSafeNumber(formData.faturamentoUSD, 0),
+      cambio: rawCambio > 0 ? rawCambio : getSafeNumber(liveExchangeRate, 0),
+      porcentagemViral: getSafeNumber(formData.porcentagemViral, 100),
     };
 
     if (editingId) {
@@ -114,41 +118,27 @@ export const ReceitasView = () => {
   };
 
   const applyLiveRateToAll = () => {
-    revenues.forEach(r => {
-      updateRevenue(currentMonthKey, r.id, { cambio: liveExchangeRate });
-    });
+    applyExchangeRateToMonth(currentMonthKey, liveExchangeRate);
   };
 
   // Calculations
-  const totalUSD = revenues.reduce((acc, r) => acc + (parseFloat(r.faturamentoUSD) || 0), 0);
-  const totalBRL = revenues.reduce((acc, r) => acc + ((parseFloat(r.faturamentoUSD) || 0) * (parseFloat(r.cambio) || 0)), 0);
-  const totalViralUSD = revenues.reduce((acc, r) => {
-    const pct = (parseFloat(r.porcentagemViral) !== undefined ? parseFloat(r.porcentagemViral) : 100) / 100;
-    return acc + ((parseFloat(r.faturamentoUSD) || 0) * pct);
-  }, 0);
-  const totalViralBRL = revenues.reduce((acc, r) => {
-    const pct = (parseFloat(r.porcentagemViral) !== undefined ? parseFloat(r.porcentagemViral) : 100) / 100;
-    return acc + ((parseFloat(r.faturamentoUSD) || 0) * pct * (parseFloat(r.cambio) || 0));
-  }, 0);
+  const totalUSD = revenues.reduce((acc, r) => acc + getRevenueMetrics(r, liveExchangeRate).faturamentoUSD, 0);
+  const totalBRL = revenues.reduce((acc, r) => acc + getRevenueMetrics(r, liveExchangeRate).faturamentoBRL, 0);
+  const totalViralUSD = revenues.reduce((acc, r) => acc + getRevenueMetrics(r, liveExchangeRate).parteViralUSD, 0);
+  const totalViralBRL = revenues.reduce((acc, r) => acc + getRevenueMetrics(r, liveExchangeRate).parteViralBRL, 0);
 
   // Sorting & Filtering Revenues List
   const filteredAndSortedRevenues = [...revenues]
     .filter(r => r.channel.toLowerCase().includes(searchQuery.toLowerCase()))
     .sort((a, b) => {
-      const fatUSD_A = parseFloat(a.faturamentoUSD) || 0;
-      const fatUSD_B = parseFloat(b.faturamentoUSD) || 0;
-
-      const pctA = (parseFloat(a.porcentagemViral) !== undefined ? parseFloat(a.porcentagemViral) : 100) / 100;
-      const pctB = (parseFloat(b.porcentagemViral) !== undefined ? parseFloat(b.porcentagemViral) : 100) / 100;
-
-      const viralUSD_A = fatUSD_A * pctA;
-      const viralUSD_B = fatUSD_B * pctB;
+      const metricsA = getRevenueMetrics(a, liveExchangeRate);
+      const metricsB = getRevenueMetrics(b, liveExchangeRate);
 
       if (sortBy === 'name_asc') return a.channel.localeCompare(b.channel);
       if (sortBy === 'name_desc') return b.channel.localeCompare(a.channel);
-      if (sortBy === 'val_desc') return fatUSD_B - fatUSD_A;
-      if (sortBy === 'val_asc') return fatUSD_A - fatUSD_B;
-      if (sortBy === 'viral_desc') return viralUSD_B - viralUSD_A;
+      if (sortBy === 'val_desc') return metricsB.faturamentoUSD - metricsA.faturamentoUSD;
+      if (sortBy === 'val_asc') return metricsA.faturamentoUSD - metricsB.faturamentoUSD;
+      if (sortBy === 'viral_desc') return metricsB.parteViralUSD - metricsA.parteViralUSD;
       return 0;
     });
 
@@ -156,9 +146,10 @@ export const ReceitasView = () => {
   const formatCurrencyUSD = (val) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(val || 0);
 
   // Computed values for preview in Modal
-  const previewFatUSD = parseFloat(formData.faturamentoUSD || 0);
-  const previewCambio = parseFloat(formData.cambio || liveExchangeRate);
-  const previewPct = parseFloat(formData.porcentagemViral !== '' ? formData.porcentagemViral : 100);
+  const previewFatUSD = getSafeNumber(formData.faturamentoUSD, 0);
+  const rawPreviewCambio = getSafeNumber(formData.cambio, 0);
+  const previewCambio = rawPreviewCambio > 0 ? rawPreviewCambio : getSafeNumber(liveExchangeRate, 0);
+  const previewPct = getSafeNumber(formData.porcentagemViral, 100);
   const previewParteUSD = previewFatUSD * (previewPct / 100);
   const previewParteBRL = previewParteUSD * previewCambio;
 
@@ -284,13 +275,14 @@ export const ReceitasView = () => {
             <tbody className="divide-y divide-slate-800/60 font-medium">
               {filteredAndSortedRevenues.length > 0 ? (
                 filteredAndSortedRevenues.map((item) => {
-                  const fatUSD = parseFloat(item.faturamentoUSD) || 0;
-                  const cambio = parseFloat(item.cambio) || liveExchangeRate;
-                  const pct = item.porcentagemViral !== undefined ? parseFloat(item.porcentagemViral) : 100;
-                  
-                  const fatBRL = fatUSD * cambio;
-                  const parteUSD = fatUSD * (pct / 100);
-                  const parteBRL = parteUSD * cambio;
+                  const {
+                    faturamentoUSD: fatUSD,
+                    cambio,
+                    porcentagemViral: pct,
+                    faturamentoBRL: fatBRL,
+                    parteViralUSD: parteUSD,
+                    parteViralBRL: parteBRL
+                  } = getRevenueMetrics(item, liveExchangeRate);
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-900/50 transition-colors">
